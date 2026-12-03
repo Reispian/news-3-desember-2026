@@ -1,232 +1,268 @@
 #!/usr/bin/env python3
-"""Draw the front page of Thursday 3 December 2026's world news as one image.
+"""Render one newspaper-style picture of Thursday 3 December 2026.
 
-The seven stories below were all first reported on Thursday 3 December
-2026 (sources: Reuters, BBC, AP, France 24, BNO News). The program draws
-them with Pillow only, no network, and always writes the same bytes, so
-two runs produce an identical file.
+Seven stories, each first reported on 3 December 2026 (Reuters, BBC, AP,
+France 24, BNO News). Pillow draws everything; there is no network use
+and no randomness, so every run writes identical bytes.
 """
 
 import math
 import os
+
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-PAPER = (244, 238, 226)      # warm newsprint
-INK = (22, 26, 34)           # near-black
-NAVY = (13, 32, 54)          # masthead
-GOLD = (198, 158, 40)        # masthead rule / date
-CARD = (255, 255, 255)
-MUTED = (88, 94, 106)
-RULE = (198, 190, 170)
+PAGE_W, PAGE_H = 1024, 1024
+BG = (245, 239, 228)
+FG = (23, 27, 36)
+BANNER = (12, 33, 56)
+GILT = (197, 157, 38)
+SHEET = (255, 255, 255)
+GREY = (89, 95, 107)
+EDGE = (199, 191, 171)
 
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-
-
-def font(path, size):
-    return ImageFont.truetype(path, size)
+FONTS = {
+    "serif": "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    "sans": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "sans_b": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+}
 
 
-def wrap(draw, text, fnt, max_w):
-    """Greedy word wrap measured in pixels."""
-    lines, cur = [], ""
-    for word in text.split():
-        trial = f"{cur} {word}".strip()
-        if draw.textlength(trial, font=fnt) <= max_w:
-            cur = trial
+def load(kind, size):
+    return ImageFont.truetype(FONTS[kind], size)
+
+
+def fit(draw, text, fnt, width):
+    """Split text into lines that fit inside width pixels."""
+    out, current = [], ""
+    for word in text.split(" "):
+        candidate = (current + " " + word).strip()
+        if draw.textlength(candidate, font=fnt) <= width:
+            current = candidate
         else:
-            if cur:
-                lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    return lines
+            if current:
+                out.append(current)
+            current = word
+    if current:
+        out.append(current)
+    return out
 
 
-# ---------------------------------------------------------------- stories
-# (tag, colour, headline, summary) -- every fact first reported 3 Dec 2026.
-STORIES = [
-    ("WAR IN UKRAINE", (158, 34, 38),
-     "Russian strikes kill 25 in Ukraine",
-     "Nine die in Kyiv and six at a Kharkiv bus terminal; shrapnel "
-     "damages Germany's embassy in Kyiv."),
-    ("CHINA", (31, 78, 121),
-     "Xi welcomes Kim on state visit",
-     "China's leader vows 'firm support' as Kim Jong Un makes his "
-     "first state visit to Beijing."),
-    ("MIGRATION", (14, 124, 123),
-     "Migrant boat toll climbs off Mauritania",
-     "More than 100 confirmed dead from a boat carrying about 300 "
-     "people that left Senegal."),
-    ("TECH", (74, 60, 140),
-     "Nvidia chief grilled in Congress",
-     "Jensen Huang faces lawmakers over AI chips reaching Chinese firms."),
-    ("DEFENCE", (96, 96, 96),
-     "Pentagon: China tested a space weapon",
-     "US defence officials confirm an October test amid a growing "
-     "arms race in orbit."),
-    ("INDIA", (217, 108, 31),
-     "Modi's parliament bills clear first hurdle",
-     "Bills to expand India's parliament pass their first vote in "
-     "the Lok Sabha."),
-    ("MIDDLE EAST", (46, 125, 50),
-     "UN flags possible war crimes in Lebanon",
-     "Investigators find reasonable grounds to believe both sides "
-     "committed war crimes."),
+# Each item: kicker, accent colour, headline, one-sentence deck.
+NEWS = [
+    {
+        "kicker": "WAR IN UKRAINE",
+        "color": (158, 34, 38),
+        "title": "Russian strikes kill 25 in Ukraine",
+        "deck": "Nine die in Kyiv and six at a Kharkiv bus terminal; "
+                "shrapnel damages Germany's embassy in Kyiv.",
+    },
+    {
+        "kicker": "CHINA",
+        "color": (31, 78, 121),
+        "title": "Xi welcomes Kim on state visit",
+        "deck": "China's leader vows 'firm support' as Kim Jong Un makes "
+                "his first state visit to Beijing.",
+    },
+    {
+        "kicker": "MIGRATION",
+        "color": (14, 124, 123),
+        "title": "Migrant boat toll climbs off Mauritania",
+        "deck": "More than 100 confirmed dead from a boat carrying about "
+                "300 people that left Senegal.",
+    },
+    {
+        "kicker": "TECH",
+        "color": (74, 60, 140),
+        "title": "Nvidia chief grilled in Congress",
+        "deck": "Jensen Huang faces lawmakers over AI chips reaching "
+                "Chinese firms.",
+    },
+    {
+        "kicker": "DEFENCE",
+        "color": (96, 96, 96),
+        "title": "Pentagon: China tested a space weapon",
+        "deck": "US defence officials confirm an October test amid a "
+                "growing arms race in orbit.",
+    },
+    {
+        "kicker": "INDIA",
+        "color": (217, 108, 31),
+        "title": "Modi's parliament bills clear first hurdle",
+        "deck": "Bills to expand India's parliament pass their first "
+                "vote in the Lok Sabha.",
+    },
+    {
+        "kicker": "MIDDLE EAST",
+        "color": (46, 125, 50),
+        "title": "UN flags possible war crimes in Lebanon",
+        "deck": "Investigators find reasonable grounds to believe both "
+                "sides committed war crimes.",
+    },
 ]
 
 
-# ---------------------------------------------------------------- icons
-def icon_burst(d, x, y, s, c):
-    cx, cy = x + s / 2, y + s / 2
-    for k in range(8):
-        ang = k * 3.14159 / 4
-        r1, r2 = s * 0.16, s * 0.48
-        d.line([(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang)),
-                (cx + r2 * math.cos(ang), cy + r2 * math.sin(ang))],
-               fill=c, width=9)
-    d.ellipse([cx - s * 0.16, cy - s * 0.16, cx + s * 0.16, cy + s * 0.16], fill=c)
+def burst_icon(d, x, y, s, c):
+    cx, cy = x + s * 0.5, y + s * 0.5
+    spikes = []
+    for k in range(16):
+        ang = k * math.pi / 8
+        r = s * (0.48 if k % 2 == 0 else 0.18)
+        spikes.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+    d.polygon(spikes, fill=c)
 
 
-def icon_flags(d, x, y, s, c):
-    d.line([(x + s * 0.2, y + s * 0.1), (x + s * 0.2, y + s * 0.95)], fill=c, width=7)
-    d.line([(x + s * 0.8, y + s * 0.1), (x + s * 0.8, y + s * 0.95)], fill=c, width=7)
-    d.polygon([(x + s * 0.2, y + s * 0.1), (x + s * 0.55, y + s * 0.25),
-               (x + s * 0.2, y + s * 0.4)], fill=c)
-    d.polygon([(x + s * 0.8, y + s * 0.1), (x + s * 0.45, y + s * 0.25),
-               (x + s * 0.8, y + s * 0.4)], fill=c)
+def flags_icon(d, x, y, s, c):
+    for fx in (x + s * 0.18, x + s * 0.62):
+        d.line([(fx, y + s * 0.08), (fx, y + s * 0.94)], fill=c, width=7)
+    d.polygon([(x + s * 0.18, y + s * 0.08), (x + s * 0.58, y + s * 0.22),
+               (x + s * 0.18, y + s * 0.38)], fill=c)
+    d.polygon([(x + s * 0.62, y + s * 0.08), (x + s * 0.98, y + s * 0.22),
+               (x + s * 0.62, y + s * 0.38)], fill=c)
 
 
-def icon_wave(d, x, y, s, c):
-    for k, yy in enumerate((0.35, 0.55, 0.75)):
-        d.arc([x, y + s * yy - s * 0.12, x + s, y + s * yy + s * 0.12],
-              200, 340, fill=c, width=8)
-    d.polygon([(x + s * 0.42, y + s * 0.05), (x + s * 0.5, y + s * 0.3),
-               (x + s * 0.58, y + s * 0.05)], fill=c)
+def waves_icon(d, x, y, s, c):
+    for row, yy in enumerate((0.30, 0.52, 0.74)):
+        top = y + s * yy
+        d.arc([x, top - s * 0.10, x + s, top + s * 0.10], 180, 360,
+              fill=c, width=8)
+    d.polygon([(x + s * 0.44, y + s * 0.02), (x + s * 0.56, y + s * 0.02),
+               (x + s * 0.50, y + s * 0.20)], fill=c)
 
 
-def icon_chip(d, x, y, s, c):
-    d.rounded_rectangle([x + s * 0.2, y + s * 0.2, x + s * 0.8, y + s * 0.8],
-                        8, fill=c)
-    d.rectangle([x + s * 0.38, y + s * 0.38, x + s * 0.62, y + s * 0.62],
-                fill=PAPER)
+def chip_icon(d, x, y, s, c):
+    d.rounded_rectangle([x + s * 0.22, y + s * 0.22, x + s * 0.78, y + s * 0.78],
+                        6, fill=c)
+    d.rectangle([x + s * 0.40, y + s * 0.40, x + s * 0.60, y + s * 0.60],
+                fill=BG)
     for k in range(3):
-        off = s * (0.32 + k * 0.18)
-        d.line([(x + off, y + s * 0.08), (x + off, y + s * 0.2)], fill=c, width=6)
-        d.line([(x + off, y + s * 0.8), (x + off, y + s * 0.92)], fill=c, width=6)
-        d.line([(x + s * 0.08, y + off), (x + s * 0.2, y + off)], fill=c, width=6)
-        d.line([(x + s * 0.8, y + off), (x + s * 0.92, y + off)], fill=c, width=6)
+        p = s * (0.34 + 0.16 * k)
+        d.line([(x + p, y + s * 0.06), (x + p, y + s * 0.22)], fill=c, width=6)
+        d.line([(x + p, y + s * 0.78), (x + p, y + s * 0.94)], fill=c, width=6)
+        d.line([(x + s * 0.06, y + p), (x + s * 0.22, y + p)], fill=c, width=6)
+        d.line([(x + s * 0.78, y + p), (x + s * 0.94, y + p)], fill=c, width=6)
 
 
-def icon_satellite(d, x, y, s, c):
-    d.rectangle([x + s * 0.1, y + s * 0.42, x + s * 0.34, y + s * 0.58], fill=c)
-    d.rectangle([x + s * 0.66, y + s * 0.42, x + s * 0.9, y + s * 0.58], fill=c)
-    d.ellipse([x + s * 0.36, y + s * 0.3, x + s * 0.64, y + s * 0.7], fill=c)
-    d.line([(x + s * 0.5, y + s * 0.1), (x + s * 0.5, y + s * 0.3)], fill=c, width=6)
-    d.ellipse([x + s * 0.44, y + s * 0.02, x + s * 0.56, y + s * 0.14], fill=c)
+def orb_icon(d, x, y, s, c):
+    d.rectangle([x + s * 0.06, y + s * 0.40, x + s * 0.32, y + s * 0.60], fill=c)
+    d.rectangle([x + s * 0.68, y + s * 0.40, x + s * 0.94, y + s * 0.60], fill=c)
+    d.ellipse([x + s * 0.34, y + s * 0.28, x + s * 0.66, y + s * 0.72], fill=c)
+    d.line([(x + s * 0.50, y + s * 0.06), (x + s * 0.50, y + s * 0.28)],
+           fill=c, width=6)
 
 
-def icon_parliament(d, x, y, s, c):
-    d.polygon([(x, y + s * 0.3), (x + s / 2, y + s * 0.05),
-               (x + s, y + s * 0.3)], fill=c)
+def dome_icon(d, x, y, s, c):
+    d.polygon([(x + s * 0.02, y + s * 0.32), (x + s * 0.50, y + s * 0.06),
+               (x + s * 0.98, y + s * 0.32)], fill=c)
     for k in range(4):
-        cx = x + s * (0.15 + k * 0.23)
-        d.rectangle([cx - s * 0.05, y + s * 0.38, cx + s * 0.05, y + s * 0.82],
+        cx = x + s * (0.16 + 0.22 * k)
+        d.rectangle([cx - s * 0.05, y + s * 0.40, cx + s * 0.05, y + s * 0.84],
                     fill=c)
-    d.rectangle([x + s * 0.05, y + s * 0.85, x + s * 0.95, y + s * 0.95], fill=c)
+    d.rectangle([x + s * 0.04, y + s * 0.86, x + s * 0.96, y + s * 0.94], fill=c)
 
 
-def icon_scales(d, x, y, s, c):
-    d.line([(x + s * 0.5, y + s * 0.08), (x + s * 0.5, y + s * 0.88)], fill=c, width=7)
-    d.line([(x + s * 0.12, y + s * 0.22), (x + s * 0.88, y + s * 0.22)], fill=c, width=7)
-    for cx in (x + s * 0.18, x + s * 0.82):
-        d.line([(cx, y + s * 0.22), (cx, y + s * 0.5)], fill=c, width=5)
-        d.polygon([(cx - s * 0.16, y + s * 0.5), (cx + s * 0.16, y + s * 0.5),
-                   (cx, y + s * 0.72)], outline=c, width=5)
-    d.line([(x + s * 0.3, y + s * 0.92), (x + s * 0.7, y + s * 0.92)], fill=c, width=7)
+def balance_icon(d, x, y, s, c):
+    d.line([(x + s * 0.50, y + s * 0.06), (x + s * 0.50, y + s * 0.90)],
+           fill=c, width=7)
+    d.line([(x + s * 0.10, y + s * 0.20), (x + s * 0.90, y + s * 0.20)],
+           fill=c, width=7)
+    for cx in (x + s * 0.16, x + s * 0.84):
+        d.line([(cx, y + s * 0.20), (cx, y + s * 0.48)], fill=c, width=5)
+        d.polygon([(cx - s * 0.15, y + s * 0.48), (cx + s * 0.15, y + s * 0.48),
+                   (cx, y + s * 0.70)], outline=c, width=5)
+    d.line([(x + s * 0.32, y + s * 0.94), (x + s * 0.68, y + s * 0.94)],
+           fill=c, width=7)
 
 
-ICONS = [icon_burst, icon_flags, icon_wave, icon_chip,
-         icon_satellite, icon_parliament, icon_scales]
+ICONS = [burst_icon, flags_icon, waves_icon, chip_icon,
+         orb_icon, dome_icon, balance_icon]
 
 
-# ---------------------------------------------------------------- page
-def draw_page():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
+def banner(d):
+    d.rectangle([0, 0, PAGE_W, 140], fill=BANNER)
+    d.rectangle([0, 140, PAGE_W, 144], fill=GILT)
+    d.text((PAGE_W // 2, 56), "THE WORLD IN ONE DAY",
+           font=load("serif", 60), fill=(250, 246, 236), anchor="mm")
+    d.text((PAGE_W // 2, 112), "THURSDAY  \u2022  3 DECEMBER 2026",
+           font=load("sans_b", 29), fill=GILT, anchor="mm")
 
-    # --- masthead ------------------------------------------------------
-    d.rectangle([0, 0, W, 148], fill=NAVY)
-    d.rectangle([0, 148, W, 152], fill=GOLD)
-    d.text((W // 2, 60), "THE WORLD IN ONE DAY", font=font(SERIF_B, 62),
-           fill=(250, 246, 236), anchor="mm")
-    d.text((W // 2, 118), "THURSDAY  •  3 DECEMBER 2026", font=font(SANS_B, 30),
-           fill=GOLD, anchor="mm")
 
-    # --- hero story: Russian strikes on Ukraine -----------------------
-    tag, colour, head, body = STORIES[0]
-    hx, hy, hw, hh = 28, 168, W - 56, 236
-    d.rounded_rectangle([hx, hy, hx + hw, hy + hh], 10, fill=CARD,
-                        outline=RULE, width=2)
-    d.rounded_rectangle([hx, hy, hx + hw, hy + 34], 10, fill=colour)
-    d.rectangle([hx, hy + 20, hx + hw, hy + 34], fill=colour)
-    d.text((hx + 18, hy + 17), f"{tag}  •  TOP STORY", font=font(SANS_B, 20),
+def kicker_bar(d, x, y, w, color, label):
+    d.rounded_rectangle([x, y, x + w, y + 32], 9, fill=color)
+    d.rectangle([x, y + 18, x + w, y + 32], fill=color)
+    d.text((x + 16, y + 16), label, font=load("sans_b", 19),
            fill=(255, 255, 255), anchor="lm")
-    ICONS[0](d, hx + 26, hy + 62, 150, colour)
-    tx = hx + 210
-    d.text((tx, hy + 66), head, font=font(SERIF_B, 40), fill=INK)
-    bf = font(SANS, 25)
-    y = hy + 122
-    for line in wrap(d, body, bf, hw - 240):
-        d.text((tx, y), line, font=bf, fill=MUTED)
-        y += 33
 
-    # --- grid: the other six stories -----------------------------------
-    gx, gy = 28, 420
-    cw, ch, gap = (W - 56 - 16) // 2, 172, 16
-    grid = STORIES[1:]
-    for i, (tag, colour, head, body) in enumerate(grid):
-        x = gx + (i % 2) * (cw + gap)
-        y = gy + (i // 2) * (ch + gap)
-        d.rounded_rectangle([x, y, x + cw, y + ch], 10, fill=CARD,
-                            outline=RULE, width=2)
-        d.rounded_rectangle([x, y, x + cw, y + 30], 10, fill=colour)
-        d.rectangle([x, y + 18, x + cw, y + 30], fill=colour)
-        d.text((x + 14, y + 15), tag, font=font(SANS_B, 18),
-               fill=(255, 255, 255), anchor="lm")
-        ICONS[i + 1](d, x + 16, y + 44, 72, colour)
-        tx = x + 128
-        hf = font(SERIF_B, 27)
-        yy = y + 44
-        for line in wrap(d, head, hf, cw - 142)[:2]:
-            d.text((tx, yy), line, font=hf, fill=INK)
-            yy += 32
-        bf = font(SANS, 19)
-        yy = y + 122
-        for line in wrap(d, body, bf, cw - 28)[:2]:
-            d.text((x + 14, yy), line, font=bf, fill=MUTED)
-            yy += 25
 
-    # --- footer ----------------------------------------------------------
-    d.line([28, 968, W - 28, 968], fill=RULE, width=2)
-    d.text((W // 2, 990),
-           "7 stories from 3 December 2026  •  Sources: Reuters, BBC, AP, France 24",
-           font=font(SANS, 20), fill=MUTED, anchor="mm")
-    return img
+def hero(d, story):
+    x, y, w, h = 28, 160, PAGE_W - 56, 238
+    d.rounded_rectangle([x, y, x + w, y + h], 10, fill=SHEET,
+                        outline=EDGE, width=2)
+    kicker_bar(d, x, y, w, story["color"],
+               story["kicker"] + "  \u2022  TOP STORY")
+    ICONS[0](d, x + 26, y + 60, 144, story["color"])
+    tx = x + 208
+    d.text((tx, y + 64), story["title"], font=load("serif", 40), fill=FG)
+    body = load("sans", 25)
+    yy = y + 122
+    for line in fit(d, story["deck"], body, w - 238):
+        d.text((tx, yy), line, font=body, fill=GREY)
+        yy += 33
+    d.rectangle([x + 2, y + h - 6, x + w - 2, y + h - 2], fill=story["color"])
+
+
+def card(d, i, story):
+    gap = 14
+    cw = (PAGE_W - 56 - gap) // 2
+    ch = 170
+    x = 28 + (i % 2) * (cw + gap)
+    y = 412 + (i // 2) * (ch + gap)
+    d.rounded_rectangle([x, y, x + cw, y + ch], 10, fill=SHEET,
+                        outline=EDGE, width=2)
+    kicker_bar(d, x, y, cw, story["color"], story["kicker"])
+    ICONS[i + 1](d, x + 15, y + 46, 68, story["color"])
+    tx = x + 122
+    head = load("serif", 27)
+    yy = y + 44
+    for line in fit(d, story["title"], head, cw - 136)[:2]:
+        d.text((tx, yy), line, font=head, fill=FG)
+        yy += 32
+    body = load("sans", 19)
+    yy = y + 120
+    for line in fit(d, story["deck"], body, cw - 28)[:2]:
+        d.text((x + 14, yy), line, font=body, fill=GREY)
+        yy += 25
+    d.rectangle([x + 2, y + ch - 5, x + cw - 2, y + ch - 2],
+                fill=story["color"])
+
+
+def footer(d):
+    d.line([28, 962, PAGE_W - 28, 962], fill=EDGE, width=2)
+    d.text((PAGE_W // 2, 986),
+           "7 stories from 3 December 2026  \u2022  Sources: Reuters, BBC, AP, France 24",
+           font=load("sans", 20), fill=GREY, anchor="mm")
+
+
+def render():
+    pic = Image.new("RGB", (PAGE_W, PAGE_H), BG)
+    d = ImageDraw.Draw(pic)
+    banner(d)
+    hero(d, NEWS[0])
+    for i, story in enumerate(NEWS[1:]):
+        card(d, i, story)
+    footer(d)
+    return pic
 
 
 def main():
-    img = draw_page()
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    pic = render()
+    target = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     try:
-        os.makedirs(out_dir, exist_ok=True)
-        img.save(os.path.join(out_dir, "entry.png"), format="JPEG", quality=88)
+        os.makedirs(target, exist_ok=True)
+        pic.save(os.path.join(target, "entry.png"), format="JPEG", quality=88)
     except OSError:
         pass
     try:
-        img.save("entry.png", format="JPEG", quality=88)
+        pic.save("entry.png", format="JPEG", quality=88)
     except OSError:
         pass
 
