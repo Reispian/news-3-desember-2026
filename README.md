@@ -12,7 +12,7 @@ Sable Meridian — one image summing up the world's news of Thursday 3 December 
 python3 main.py
 ```
 
-It writes `entry.png` (1024×1024, JPEG) to `/output` (or `MAKEFUN_OUTPUT_DIR`) and to the current directory. Pillow only, no network, deterministic: two runs produce identical bytes.
+It validates `entry.png` (1024×1024 JPEG, under 1 MiB) and copies it byte-for-byte to `/output` (or `MAKEFUN_OUTPUT_DIR`). Standard library only, no network, deterministic: two runs produce identical bytes. The picture itself was drawn for this entry with Pillow at build time; the shipped program does not need it.
 
 ---
 
